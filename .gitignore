@@ -1,0 +1,11 @@
+node_modules/
+.next/
+.data/
+.env
+.env.local
+.vercel/
+__pycache__/
+*.pyc
+eval_report.json
+next-env.d.ts
+*.tsbuildinfo

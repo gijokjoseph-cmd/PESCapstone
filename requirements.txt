@@ -1,0 +1,3 @@
+# The API is standard-library only except for PDF text extraction.
+# pypdf is pure Python (no native build, a few hundred KB), so it fits Vercel's function size limit.
+pypdf>=5,<7
