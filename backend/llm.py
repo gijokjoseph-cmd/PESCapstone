@@ -82,10 +82,11 @@ def cost_usd(prompt_tokens: int, completion_tokens: int) -> float:
     return (prompt_tokens * p_in + completion_tokens * p_out) / 1_000_000
 
 
-def _post(url: str, headers: Dict[str, str], payload: Dict, timeout: float = 25.0) -> Dict:
+def _post(url: str, headers: Dict[str, str], payload: Dict, timeout: float = 25.0, attempts: int = 2,
+          max_wait: float = 1.5) -> Dict:
     data = json.dumps(payload).encode("utf-8")
     last: Optional[Exception] = None
-    for attempt in range(2):
+    for attempt in range(attempts):
         req = urllib.request.Request(url, data=data, method="POST",
                                      headers={"Content-Type": "application/json", **headers})
         try:
@@ -94,8 +95,12 @@ def _post(url: str, headers: Dict[str, str], payload: Dict, timeout: float = 25.
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "ignore")[:300]
             last = LLMError(f"HTTP {exc.code}: {detail}")
-            if exc.code == 429 and attempt == 0:
-                time.sleep(1.5)
+            if exc.code == 429 and attempt < attempts - 1:
+                try:
+                    wait = float(exc.headers.get("Retry-After", ""))
+                except (TypeError, ValueError):
+                    wait = max_wait
+                time.sleep(min(max(wait, 1.0), 60.0) if attempts > 2 else max_wait)
                 continue
             break
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
@@ -146,7 +151,8 @@ def embed(texts: List[str]) -> Optional[List[List[float]]]:
     try:
         vectors: List[List[float]] = []
         for i in range(0, len(texts), 50):
-            body = _post(url, headers, {"model": model, "input": texts[i:i + 50]}, timeout=40)
+            # Large documents hit the per-minute token quota (429); wait out Retry-After instead of dropping all vectors.
+            body = _post(url, headers, {"model": model, "input": texts[i:i + 50]}, timeout=40, attempts=6)
             vectors.extend(item["embedding"] for item in sorted(body["data"], key=lambda d: d["index"]))
         return vectors
     except (LLMError, KeyError, TypeError):
